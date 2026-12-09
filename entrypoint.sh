@@ -11,7 +11,7 @@ sed_inplace() {
   fi
 }
 
-SUPPORTED_MODES=(ENV_VAR IMAGE_TAG HELM_VALUES)
+SUPPORTED_MODES=(ENV_VAR IMAGE_TAG HELM_VALUES HELM_ENV_VAR)
 MODE=$1
 CONTAINER_NAME=$2
 FILES=$3
@@ -20,6 +20,10 @@ ENV_NAME=$5
 NEW_ENV_VALUE=$6
 if [[ ! " ${SUPPORTED_MODES[@]} " =~ " ${MODE} " ]]; then
   echo " +++++++++ ERROR MODE \"${MODE}\" is not part of the supported values [ ${SUPPORTED_MODES[@]} ] " >&2
+  exit 1
+fi
+if [[ ( "${MODE}" == "ENV_VAR" || "${MODE}" == "HELM_ENV_VAR" ) && -z "${ENV_NAME}" ]]; then
+  echo "${MODE} requires env-name" >&2
   exit 1
 fi
 
@@ -170,6 +174,21 @@ for FILEPATH in $FILES; do
       sed_inplace "s+${sanitizedOldString}+${sanitizedNewString}+g" ${FILEPATH}
     fi
   fi;
+
+  if [[ ${MODE} == "HELM_ENV_VAR" ]]; then
+    if ! yq4 -e '(((. // {}) | tag) == "!!map") and (((.env // {}) | tag) == "!!map")' "${FILEPATH}" >/dev/null; then
+      echo "Expected Helm values with a top-level env mapping in ${FILEPATH}" >&2
+      exit 1
+    fi
+    env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | tag' "${FILEPATH}") || exit 1
+    if [[ "${env_entry_type}" == "!!map" || "${env_entry_type}" == "!!seq" ]]; then
+      echo "Cannot replace structured env entry ${ENV_NAME} in ${FILEPATH}" >&2
+      exit 1
+    fi
+    ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+      yq4 -i '.env[strenv(ENV_NAME)] = strenv(NEW_ENV_VALUE)' "${FILEPATH}" || exit 1
+    echo "Updated Helm env entry ${ENV_NAME} in ${FILEPATH}"
+  fi
 
   if [[ ${MODE} == "HELM_VALUES" ]]; then
     # Read the default container name from the values file

@@ -8,7 +8,7 @@ This also supports kustomize images: newTag directive
 
 ## Inputs
 ### `mode`
-**Required** The value intended to be updated ENV_VAR or IMAGE_TAG or HELM_VALUES. Default `""`.
+**Required** Select `ENV_VAR`, `IMAGE_TAG`, `HELM_VALUES`, or `HELM_ENV_VAR`.
 ### `container-name`
 **Required** The name of the container present in the pod definition
 
@@ -17,6 +17,11 @@ For docker container image tag we support
 
 For Environment variable values we support
 `Deployment StatefulSet` object types
+
+For environment variables in Helm values, use `HELM_ENV_VAR`. It sets
+`env.<env-name>` as a YAML string, creates the key if absent, and preserves
+structured entries such as `valueFrom`. The file selects the target Helm release,
+so this mode does not use `container-name`.
 
 For Helm values files (HELM_VALUES mode), the action supports:
 - Default container images (`.image.tag`)

@@ -272,6 +272,29 @@ assert_yaml_value "${TEMP_DIR}/helm-values-multi-container-without-container-nam
 assert_yaml_value "${TEMP_DIR}/helm-values-multi-container-without-container-name.yaml" '.containers.default-helper.image.tag' 'default-old'
 assert_yaml_value "${TEMP_DIR}/helm-values-multi-container-without-container-name.yaml" '.containers.other-worker.image.tag' 'other-worker-old'
 
+helm_env_values="${TEMP_DIR}/helm-values-code-location.yaml"
+cp "${FIXTURES_DIR}/helm-values-code-location.yaml" "${helm_env_values}"
+bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" MCP_EVAL_IMAGE 'registry.example/mcp-evaluator:new'
+assert_yaml_value "${helm_env_values}" '.env.MCP_EVAL_IMAGE' 'registry.example/mcp-evaluator:new'
+assert_yaml_value "${helm_env_values}" '.env.OTHER_IMAGE' 'registry.example/mcp-evaluator:old'
+assert_yaml_value "${helm_env_values}" '.image.tag' 'code-location-old'
+bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG false
+assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG | tag' '!!str'
+assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG' 'false'
+bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG ""
+assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG' ''
+if bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" SLACK_BOT_TOKEN plaintext; then
+  echo "Expected the updater to reject a structured environment variable" >&2
+  exit 1
+fi
+assert_yaml_value "${helm_env_values}" '.env.SLACK_BOT_TOKEN.valueFrom.secretKeyRef.key' 'slack_bot_token'
+helm_env_overlay="${TEMP_DIR}/helm-env-overlay.yaml"
+printf 'image:\n  tag: code-location-old\n' > "${helm_env_overlay}"
+literal_value='$(DO_NOT_EXPAND) & [two words] # literal'
+bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG "${literal_value}"
+assert_yaml_value "${helm_env_overlay}" '.env.EXTRA_CONFIG' "${literal_value}"
+assert_yaml_value "${helm_env_overlay}" '.image.tag' 'code-location-old'
+
 mkdir -p "${TEMP_DIR}/kustomize"
 cp "${FIXTURES_DIR}/kustomization.yaml" "${TEMP_DIR}/kustomize/kustomization.yaml"
 cp "${FIXTURES_DIR}/deployment-single-container.yaml" "${TEMP_DIR}/kustomize/deployment-single-container.yaml"
