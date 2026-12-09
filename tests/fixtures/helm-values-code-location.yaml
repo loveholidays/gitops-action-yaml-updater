@@ -1,0 +1,11 @@
+---
+image:
+  tag: code-location-old
+env:
+  MCP_EVAL_IMAGE: registry.example/mcp-evaluator:old
+  OTHER_IMAGE: registry.example/mcp-evaluator:old
+  SLACK_BOT_TOKEN:
+    valueFrom:
+      secretKeyRef:
+        name: code-location
+        key: slack_bot_token

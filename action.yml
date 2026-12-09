@@ -1,7 +1,7 @@
 name: 'Update yaml files in place'
 description: 'kubernetes yaml file updater'
 inputs:
-  mode: # ENV_VAR or IMAGE_TAG or HELM_VALUES
+  mode: # ENV_VAR, IMAGE_TAG or HELM_VALUES
     description: 'TYPE of the new value to be updated'
     required: true
     default: 'IMAGE_TAG'
@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ''
   env-name:
-    description: 'Env key value present in the container-name'
+    description: 'Environment variable name in the container or top-level Helm env map'
     required: false
     default: ''
   new-env-value:

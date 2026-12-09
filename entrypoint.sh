@@ -22,6 +22,10 @@ if [[ ! " ${SUPPORTED_MODES[@]} " =~ " ${MODE} " ]]; then
   echo " +++++++++ ERROR MODE \"${MODE}\" is not part of the supported values [ ${SUPPORTED_MODES[@]} ] " >&2
   exit 1
 fi
+if [[ "${MODE}" == "ENV_VAR" && -z "${ENV_NAME}" ]]; then
+  echo "${MODE} requires env-name" >&2
+  exit 1
+fi
 
 IFS=","
 for FILEPATH in $FILES; do
@@ -137,39 +141,41 @@ for FILEPATH in $FILES; do
   fi
 
   if [[ ${MODE} == "ENV_VAR" ]]; then
-    SUPPORTED_OBJECT_KINDS=(Deployment StatefulSet)
-    objectKind=$(yq r ${FILEPATH} kind)
-    echo " +++ + Detected Object kind as \"${objectKind}\" "
-
-    if [[ ! " ${SUPPORTED_OBJECT_KINDS[@]} " =~ " ${objectKind} " ]]; then
-      echo " +++++++++ ERROR Object kind \"${objectKind}\" is not part of the supported values [ ${SUPPORTED_OBJECT_KINDS[@]} ] for file ${FILEPATH} " >&2
-      exit 1
-    fi
-
-    if [[ ${objectKind} == "Deployment" ]] || [[ ${objectKind} == "StatefulSet" ]] ; then
-      containerPosition=$(yq r ${FILEPATH} spec.template.spec.containers.*.name | grep -n ${CONTAINER_NAME}$ | cut -d: -f1)
-      containerIndex=$((${containerPosition/M/}-1))
-      if (( ${containerIndex} < 0 )); then
-        echo " +++++++++ ERROR container with name ${CONTAINER_NAME} could not be found in file  ${FILEPATH}" >&2
+    object_kind=$(yq4 '.kind // ""' "${FILEPATH}") || exit 1
+    case "${object_kind}" in
+      Deployment|StatefulSet)
+        env_entry='.spec.template.spec.containers[] | select(.name == strenv(CONTAINER_NAME)) | .env[] | select(.name == strenv(ENV_NAME))'
+        if ! CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" \
+          yq4 -e "([${env_entry}] | length) == 1 and ([${env_entry} | select(has(\"valueFrom\"))] | length) == 0" "${FILEPATH}" >/dev/null; then
+          echo "Expected one literal env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}" >&2
+          exit 1
+        fi
+        CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+          yq4 -i "(${env_entry} | .value) = strenv(NEW_ENV_VALUE)" "${FILEPATH}" || exit 1
+        echo "Updated env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}"
+        ;;
+      "")
+        env_map_type=$(yq4 '.env | type' "${FILEPATH}") || exit 1
+        if ! yq4 -e 'type == "!!map"' "${FILEPATH}" >/dev/null ||
+          [[ "${env_map_type}" != "!!map" && "${env_map_type}" != "!!null" ]]; then
+          echo "Expected Helm values with a top-level env mapping in ${FILEPATH}" >&2
+          exit 1
+        fi
+        env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | type' "${FILEPATH}") || exit 1
+        if [[ "${env_entry_type}" == "!!map" || "${env_entry_type}" == "!!seq" ]]; then
+          echo "Cannot replace structured env entry ${ENV_NAME} in ${FILEPATH}" >&2
+          exit 1
+        fi
+        ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+          yq4 -i '.env[strenv(ENV_NAME)] = strenv(NEW_ENV_VALUE)' "${FILEPATH}" || exit 1
+        echo "Updated Helm env entry ${ENV_NAME} in ${FILEPATH}"
+        ;;
+      *)
+        echo "ENV_VAR does not support Kubernetes kind ${object_kind} in ${FILEPATH}" >&2
         exit 1
-      fi
-
-      echo " +++ + Container Index $containerIndex"
-      envPosition=$(yq r ${FILEPATH} spec.template.spec.containers[${containerIndex}].env[*].name | grep -n ${ENV_NAME}$ | cut -d: -f1)
-      envIndex=$((${envPosition/M/}-1))
-      if (( ${envIndex} < 0 )); then
-        echo " +++++++++ ERROR Environment variable with name ${ENV_NAME} not found in ${CONTAINER_NAME}" >&2
-        exit 1
-      fi
-      currentEnvValue=$(yq r ${FILEPATH} spec.template.spec.containers[${containerIndex}].env[${envIndex}].value)
-
-      echo " +++ + + Updating ${ENV_NAME} in container ${CONTAINER_NAME} from ${currentEnvValue}"
-      echo " +++ + + To env   ${ENV_NAME} in container ${CONTAINER_NAME} to   ${NEW_ENV_VALUE}"
-      sanitizedOldString=$(echo $currentEnvValue | sed 's/[][`~!@#$%^&*()-+{}\|;:_=",<.>/?'"'"']/\\&/g')
-      sanitizedNewString=$(echo $NEW_ENV_VALUE | sed 's/[][`~!@#$%^&*()-+{}\|;:_=",<.>/?'"'"']/\\&/g')
-      sed_inplace "s+${sanitizedOldString}+${sanitizedNewString}+g" ${FILEPATH}
-    fi
-  fi;
+        ;;
+    esac
+  fi
 
   if [[ ${MODE} == "HELM_VALUES" ]]; then
     # Read the default container name from the values file
