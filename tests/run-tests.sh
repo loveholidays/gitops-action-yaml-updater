@@ -294,6 +294,12 @@ literal_value='$(DO_NOT_EXPAND) & [two words] # literal'
 bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG "${literal_value}"
 assert_yaml_value "${helm_env_overlay}" '.env.EXTRA_CONFIG' "${literal_value}"
 assert_yaml_value "${helm_env_overlay}" '.image.tag' 'code-location-old'
+printf 'env: false\n' > "${helm_env_overlay}"
+if bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG value; then
+  echo "Expected the updater to reject a non-map env field" >&2
+  exit 1
+fi
+assert_yaml_value "${helm_env_overlay}" '.env | type' '!!bool'
 
 mkdir -p "${TEMP_DIR}/kustomize"
 cp "${FIXTURES_DIR}/kustomization.yaml" "${TEMP_DIR}/kustomize/kustomization.yaml"

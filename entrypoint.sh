@@ -176,11 +176,13 @@ for FILEPATH in $FILES; do
   fi;
 
   if [[ ${MODE} == "HELM_ENV_VAR" ]]; then
-    if ! yq4 -e '(((. // {}) | tag) == "!!map") and (((.env // {}) | tag) == "!!map")' "${FILEPATH}" >/dev/null; then
+    env_map_type=$(yq4 '.env | type' "${FILEPATH}") || exit 1
+    if ! yq4 -e 'type == "!!map"' "${FILEPATH}" >/dev/null ||
+      [[ "${env_map_type}" != "!!map" && "${env_map_type}" != "!!null" ]]; then
       echo "Expected Helm values with a top-level env mapping in ${FILEPATH}" >&2
       exit 1
     fi
-    env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | tag' "${FILEPATH}") || exit 1
+    env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | type' "${FILEPATH}") || exit 1
     if [[ "${env_entry_type}" == "!!map" || "${env_entry_type}" == "!!seq" ]]; then
       echo "Cannot replace structured env entry ${ENV_NAME} in ${FILEPATH}" >&2
       exit 1
