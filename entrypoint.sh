@@ -11,7 +11,7 @@ sed_inplace() {
   fi
 }
 
-SUPPORTED_MODES=(ENV_VAR IMAGE_TAG HELM_VALUES HELM_ENV_VAR)
+SUPPORTED_MODES=(ENV_VAR IMAGE_TAG HELM_VALUES)
 MODE=$1
 CONTAINER_NAME=$2
 FILES=$3
@@ -22,7 +22,7 @@ if [[ ! " ${SUPPORTED_MODES[@]} " =~ " ${MODE} " ]]; then
   echo " +++++++++ ERROR MODE \"${MODE}\" is not part of the supported values [ ${SUPPORTED_MODES[@]} ] " >&2
   exit 1
 fi
-if [[ ( "${MODE}" == "ENV_VAR" || "${MODE}" == "HELM_ENV_VAR" ) && -z "${ENV_NAME}" ]]; then
+if [[ "${MODE}" == "ENV_VAR" && -z "${ENV_NAME}" ]]; then
   echo "${MODE} requires env-name" >&2
   exit 1
 fi
@@ -141,38 +141,40 @@ for FILEPATH in $FILES; do
   fi
 
   if [[ ${MODE} == "ENV_VAR" ]]; then
-    object_kind=$(yq4 '.kind' "${FILEPATH}") || exit 1
-    if [[ "${object_kind}" != "Deployment" && "${object_kind}" != "StatefulSet" ]]; then
-      echo "ENV_VAR requires a Deployment or StatefulSet in ${FILEPATH}" >&2
-      exit 1
-    fi
-
-    env_entry='.spec.template.spec.containers[] | select(.name == strenv(CONTAINER_NAME)) | .env[] | select(.name == strenv(ENV_NAME))'
-    if ! CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" \
-      yq4 -e "([${env_entry}] | length) == 1 and ([${env_entry} | select(has(\"valueFrom\"))] | length) == 0" "${FILEPATH}" >/dev/null; then
-      echo "Expected one literal env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}" >&2
-      exit 1
-    fi
-    CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
-      yq4 -i "(${env_entry} | .value) = strenv(NEW_ENV_VALUE)" "${FILEPATH}" || exit 1
-    echo "Updated env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}"
-  fi
-
-  if [[ ${MODE} == "HELM_ENV_VAR" ]]; then
-    env_map_type=$(yq4 '.env | type' "${FILEPATH}") || exit 1
-    if ! yq4 -e 'type == "!!map"' "${FILEPATH}" >/dev/null ||
-      [[ "${env_map_type}" != "!!map" && "${env_map_type}" != "!!null" ]]; then
-      echo "Expected Helm values with a top-level env mapping in ${FILEPATH}" >&2
-      exit 1
-    fi
-    env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | type' "${FILEPATH}") || exit 1
-    if [[ "${env_entry_type}" == "!!map" || "${env_entry_type}" == "!!seq" ]]; then
-      echo "Cannot replace structured env entry ${ENV_NAME} in ${FILEPATH}" >&2
-      exit 1
-    fi
-    ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
-      yq4 -i '.env[strenv(ENV_NAME)] = strenv(NEW_ENV_VALUE)' "${FILEPATH}" || exit 1
-    echo "Updated Helm env entry ${ENV_NAME} in ${FILEPATH}"
+    object_kind=$(yq4 '.kind // ""' "${FILEPATH}") || exit 1
+    case "${object_kind}" in
+      Deployment|StatefulSet)
+        env_entry='.spec.template.spec.containers[] | select(.name == strenv(CONTAINER_NAME)) | .env[] | select(.name == strenv(ENV_NAME))'
+        if ! CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" \
+          yq4 -e "([${env_entry}] | length) == 1 and ([${env_entry} | select(has(\"valueFrom\"))] | length) == 0" "${FILEPATH}" >/dev/null; then
+          echo "Expected one literal env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}" >&2
+          exit 1
+        fi
+        CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+          yq4 -i "(${env_entry} | .value) = strenv(NEW_ENV_VALUE)" "${FILEPATH}" || exit 1
+        echo "Updated env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}"
+        ;;
+      "")
+        env_map_type=$(yq4 '.env | type' "${FILEPATH}") || exit 1
+        if ! yq4 -e 'type == "!!map"' "${FILEPATH}" >/dev/null ||
+          [[ "${env_map_type}" != "!!map" && "${env_map_type}" != "!!null" ]]; then
+          echo "Expected Helm values with a top-level env mapping in ${FILEPATH}" >&2
+          exit 1
+        fi
+        env_entry_type=$(ENV_NAME="${ENV_NAME}" yq4 '.env[strenv(ENV_NAME)] | type' "${FILEPATH}") || exit 1
+        if [[ "${env_entry_type}" == "!!map" || "${env_entry_type}" == "!!seq" ]]; then
+          echo "Cannot replace structured env entry ${ENV_NAME} in ${FILEPATH}" >&2
+          exit 1
+        fi
+        ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+          yq4 -i '.env[strenv(ENV_NAME)] = strenv(NEW_ENV_VALUE)' "${FILEPATH}" || exit 1
+        echo "Updated Helm env entry ${ENV_NAME} in ${FILEPATH}"
+        ;;
+      *)
+        echo "ENV_VAR does not support Kubernetes kind ${object_kind} in ${FILEPATH}" >&2
+        exit 1
+        ;;
+    esac
   fi
 
   if [[ ${MODE} == "HELM_VALUES" ]]; then

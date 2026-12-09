@@ -1,7 +1,7 @@
 name: 'Update yaml files in place'
 description: 'kubernetes yaml file updater'
 inputs:
-  mode: # ENV_VAR, IMAGE_TAG, HELM_VALUES or HELM_ENV_VAR
+  mode: # ENV_VAR, IMAGE_TAG or HELM_VALUES
     description: 'TYPE of the new value to be updated'
     required: true
     default: 'IMAGE_TAG'

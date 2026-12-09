@@ -280,16 +280,16 @@ assert_yaml_value "${TEMP_DIR}/helm-values-multi-container-without-container-nam
 
 helm_env_values="${TEMP_DIR}/helm-values-code-location.yaml"
 cp "${FIXTURES_DIR}/helm-values-code-location.yaml" "${helm_env_values}"
-bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" MCP_EVAL_IMAGE 'registry.example/mcp-evaluator:new'
+bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_values}" "" MCP_EVAL_IMAGE 'registry.example/mcp-evaluator:new'
 assert_yaml_value "${helm_env_values}" '.env.MCP_EVAL_IMAGE' 'registry.example/mcp-evaluator:new'
 assert_yaml_value "${helm_env_values}" '.env.OTHER_IMAGE' 'registry.example/mcp-evaluator:old'
 assert_yaml_value "${helm_env_values}" '.image.tag' 'code-location-old'
-bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG false
+bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG false
 assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG | tag' '!!str'
 assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG' 'false'
-bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG ""
+bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_values}" "" FEATURE_FLAG ""
 assert_yaml_value "${helm_env_values}" '.env.FEATURE_FLAG' ''
-if bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_values}" "" SLACK_BOT_TOKEN plaintext; then
+if bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_values}" "" SLACK_BOT_TOKEN plaintext; then
   echo "Expected the updater to reject a structured environment variable" >&2
   exit 1
 fi
@@ -297,15 +297,22 @@ assert_yaml_value "${helm_env_values}" '.env.SLACK_BOT_TOKEN.valueFrom.secretKey
 helm_env_overlay="${TEMP_DIR}/helm-env-overlay.yaml"
 printf 'image:\n  tag: code-location-old\n' > "${helm_env_overlay}"
 literal_value='$(DO_NOT_EXPAND) & [two words] # literal'
-bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG "${literal_value}"
+bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG "${literal_value}"
 assert_yaml_value "${helm_env_overlay}" '.env.EXTRA_CONFIG' "${literal_value}"
 assert_yaml_value "${helm_env_overlay}" '.image.tag' 'code-location-old'
 printf 'env: false\n' > "${helm_env_overlay}"
-if bash "${ENTRYPOINT}" HELM_ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG value; then
+if bash "${ENTRYPOINT}" ENV_VAR code-location "${helm_env_overlay}" "" EXTRA_CONFIG value; then
   echo "Expected the updater to reject a non-map env field" >&2
   exit 1
 fi
 assert_yaml_value "${helm_env_overlay}" '.env | type' '!!bool'
+
+cp "${FIXTURES_DIR}/cronjob.yaml" "${TEMP_DIR}/unsupported-env.yaml"
+if bash "${ENTRYPOINT}" ENV_VAR test-cronjob "${TEMP_DIR}/unsupported-env.yaml" "" ENVIRONMENT changed; then
+  echo "Expected ENV_VAR to reject an unsupported Kubernetes kind" >&2
+  exit 1
+fi
+cmp "${FIXTURES_DIR}/cronjob.yaml" "${TEMP_DIR}/unsupported-env.yaml"
 
 mkdir -p "${TEMP_DIR}/kustomize"
 cp "${FIXTURES_DIR}/kustomization.yaml" "${TEMP_DIR}/kustomize/kustomization.yaml"
