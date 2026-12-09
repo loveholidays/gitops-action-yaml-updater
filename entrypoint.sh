@@ -141,39 +141,22 @@ for FILEPATH in $FILES; do
   fi
 
   if [[ ${MODE} == "ENV_VAR" ]]; then
-    SUPPORTED_OBJECT_KINDS=(Deployment StatefulSet)
-    objectKind=$(yq r ${FILEPATH} kind)
-    echo " +++ + Detected Object kind as \"${objectKind}\" "
-
-    if [[ ! " ${SUPPORTED_OBJECT_KINDS[@]} " =~ " ${objectKind} " ]]; then
-      echo " +++++++++ ERROR Object kind \"${objectKind}\" is not part of the supported values [ ${SUPPORTED_OBJECT_KINDS[@]} ] for file ${FILEPATH} " >&2
+    object_kind=$(yq4 '.kind' "${FILEPATH}") || exit 1
+    if [[ "${object_kind}" != "Deployment" && "${object_kind}" != "StatefulSet" ]]; then
+      echo "ENV_VAR requires a Deployment or StatefulSet in ${FILEPATH}" >&2
       exit 1
     fi
 
-    if [[ ${objectKind} == "Deployment" ]] || [[ ${objectKind} == "StatefulSet" ]] ; then
-      containerPosition=$(yq r ${FILEPATH} spec.template.spec.containers.*.name | grep -n ${CONTAINER_NAME}$ | cut -d: -f1)
-      containerIndex=$((${containerPosition/M/}-1))
-      if (( ${containerIndex} < 0 )); then
-        echo " +++++++++ ERROR container with name ${CONTAINER_NAME} could not be found in file  ${FILEPATH}" >&2
-        exit 1
-      fi
-
-      echo " +++ + Container Index $containerIndex"
-      envPosition=$(yq r ${FILEPATH} spec.template.spec.containers[${containerIndex}].env[*].name | grep -n ${ENV_NAME}$ | cut -d: -f1)
-      envIndex=$((${envPosition/M/}-1))
-      if (( ${envIndex} < 0 )); then
-        echo " +++++++++ ERROR Environment variable with name ${ENV_NAME} not found in ${CONTAINER_NAME}" >&2
-        exit 1
-      fi
-      currentEnvValue=$(yq r ${FILEPATH} spec.template.spec.containers[${containerIndex}].env[${envIndex}].value)
-
-      echo " +++ + + Updating ${ENV_NAME} in container ${CONTAINER_NAME} from ${currentEnvValue}"
-      echo " +++ + + To env   ${ENV_NAME} in container ${CONTAINER_NAME} to   ${NEW_ENV_VALUE}"
-      sanitizedOldString=$(echo $currentEnvValue | sed 's/[][`~!@#$%^&*()-+{}\|;:_=",<.>/?'"'"']/\\&/g')
-      sanitizedNewString=$(echo $NEW_ENV_VALUE | sed 's/[][`~!@#$%^&*()-+{}\|;:_=",<.>/?'"'"']/\\&/g')
-      sed_inplace "s+${sanitizedOldString}+${sanitizedNewString}+g" ${FILEPATH}
+    env_entry='.spec.template.spec.containers[] | select(.name == strenv(CONTAINER_NAME)) | .env[] | select(.name == strenv(ENV_NAME))'
+    if ! CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" \
+      yq4 -e "([${env_entry}] | length) == 1 and ([${env_entry} | select(has(\"valueFrom\"))] | length) == 0" "${FILEPATH}" >/dev/null; then
+      echo "Expected one literal env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}" >&2
+      exit 1
     fi
-  fi;
+    CONTAINER_NAME="${CONTAINER_NAME}" ENV_NAME="${ENV_NAME}" NEW_ENV_VALUE="${NEW_ENV_VALUE}" \
+      yq4 -i "(${env_entry} | .value) = strenv(NEW_ENV_VALUE)" "${FILEPATH}" || exit 1
+    echo "Updated env entry ${ENV_NAME} in container ${CONTAINER_NAME} in ${FILEPATH}"
+  fi
 
   if [[ ${MODE} == "HELM_ENV_VAR" ]]; then
     env_map_type=$(yq4 '.env | type' "${FILEPATH}") || exit 1

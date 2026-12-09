@@ -161,6 +161,12 @@ run_test \
   "ENVIRONMENT"
 assert_yaml_value "${TEMP_DIR}/statefulset.yaml" '.spec.template.spec.containers[0].image' 'eu.gcr.io/test/test-app:v1.0.0'
 assert_yaml_value "${TEMP_DIR}/statefulset.yaml" '.spec.serviceName' 'test-service'
+assert_yaml_value "${TEMP_DIR}/statefulset.yaml" '.spec.template.spec.containers[0].env[1].value' 'production'
+if bash "${ENTRYPOINT}" ENV_VAR test-app "${TEMP_DIR}/statefulset.yaml" "" TOKEN plaintext; then
+  echo "Expected the updater to reject a manifest secret reference" >&2
+  exit 1
+fi
+assert_yaml_value "${TEMP_DIR}/statefulset.yaml" '.spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.key' 'token'
 
 # Test 7: HELM_VALUES mode - Single container (default)
 run_test \

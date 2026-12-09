@@ -14,3 +14,10 @@ spec:
           env:
             - name: ENVIRONMENT
               value: production
+            - name: DEFAULT_ENVIRONMENT
+              value: production
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: test-secret
+                  key: token
