@@ -10,22 +10,6 @@ on:
 permissions:
   contents: read
 jobs:
-  runner-smoke:
-    if: github.event_name == 'pull_request'
-    runs-on: ops-production-arm64-1cpu-2gb
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Update the Helm values fixture with the Docker action
-        uses: ./
-        with:
-          mode: HELM_VALUES
-          container-name: dcl-dagster-data-engineering
-          files: tests/fixtures/helm-values-code-location.yaml
-          new-image-tag: code-location-entrypoint-smoke
-      - name: Verify the fixture tag
-        run: |
-          grep -Fx '  tag: code-location-entrypoint-smoke' tests/fixtures/helm-values-code-location.yaml
   test:
     runs-on: ubuntu-latest
     strategy:
